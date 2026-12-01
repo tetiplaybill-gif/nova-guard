@@ -1,0 +1,77 @@
+name: NOVA Guard Windows
+on:
+  push:
+    branches:
+      - master
+      - main
+      - 'codex/nova-guard-v5*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          workspaces: |
+            . -> target-ws
+            crates/cg-gui -> ../../target-gui
+      - name: Check sources and formatting
+        shell: pwsh
+        run: |
+          cargo fmt --all --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path crates/cg-gui/Cargo.toml --check
+      - name: Build native release, portable archive and installer
+        id: build
+        shell: pwsh
+        run: ./make-release.ps1
+      - name: Test clean install, in-place upgrade, retained data and uninstall
+        shell: pwsh
+        run: ./scripts/test-windows-package.ps1 -Installer 'installer/NOVA-Guard-v5.0.3-setup.exe'
+      - name: Test service, CLI and platform layer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test --release --locked --workspace --target-dir target-ws
+      - name: Test GUI and live daemon communication
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          CG_DAEMON_BIN: ${{ github.workspace }}\target-ws\release\nova-guard-daemon.exe
+        run: cargo test --release --locked --manifest-path crates/cg-gui/Cargo.toml --target-dir target-gui
+      - name: Render ten native GUI pages on the Windows desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/test-windows-gui.ps1 -Executable 'target-gui/release/nova-guard-gui.exe'
+      - name: Retain native GUI acceptance evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-Guard-v5.0.3-Windows-UI-evidence
+          if-no-files-found: warn
+          path: windows-ui-acceptance/
+      - name: Retain candidate packages after automated acceptance
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-Guard-v5.0.3-Windows-x64-candidate
+          if-no-files-found: error
+          path: |
+            installer/NOVA-Guard-*-setup.exe
+            installer/NOVA-Guard-*-portable.zip
+            installer/SHA256SUMS.txt

@@ -1,0 +1,22 @@
+# Build outputs
+/target/
+/target-*/
+**/target/
+*.pdb
+*.exp
+*.lib
+
+# Generated installers and release artifacts
+/installer/*.exe
+/installer/*.zip
+/installer/*.sha256
+/installer/SHA256SUMS.txt
+
+# Local scratch & editor files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/
+.idea/
+/_claude/
